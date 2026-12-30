@@ -8,15 +8,21 @@ import (
 	"strings"
 
 	"github.com/joho/godotenv"
-	"github.com/nacos-group/nacos-sdk-go/clients"
-	"github.com/nacos-group/nacos-sdk-go/common/constant"
-	"github.com/nacos-group/nacos-sdk-go/vo"
+	"github.com/nacos-group/nacos-sdk-go/v2/clients"
+	"github.com/nacos-group/nacos-sdk-go/v2/common/constant"
+	"github.com/nacos-group/nacos-sdk-go/v2/vo"
 )
 
 func GetConfigFromNacos(confName string) (string, error) {
 	conf, err := parseNacosDSN(confName)
 	if err != nil {
 		return "", err
+	}
+
+	// The v1 SDK required both fields. The v2 SDK silently substitutes
+	// DEFAULT_GROUP for an empty group, which would change config selection.
+	if conf.Group == "" || conf.DataId == "" {
+		return "", fmt.Errorf("Nacos group and dataId must not be empty")
 	}
 
 	serverConfigs := []constant.ServerConfig{
@@ -36,13 +42,17 @@ func GetConfigFromNacos(confName string) (string, error) {
 		CacheDir:            "./data/configCache",
 	}
 
-	configClient, err := clients.CreateConfigClient(map[string]interface{}{
-		"serverConfigs": serverConfigs,
-		"clientConfig":  clientConfig,
+	configClient, err := clients.NewConfigClient(vo.NacosClientParam{
+		ServerConfigs: serverConfigs,
+		ClientConfig:  &clientConfig,
 	})
 	if err != nil {
 		return "", err
 	}
+
+	// Configuration is read once at startup; the v2 client's GRPC connection
+	// is not needed afterwards.
+	defer configClient.CloseClient()
 
 	content, err := configClient.GetConfig(vo.ConfigParam{
 		DataId: conf.DataId,
@@ -50,6 +60,11 @@ func GetConfigFromNacos(confName string) (string, error) {
 	})
 	if err != nil {
 		return "", err
+	}
+	// A missing/empty remote document is not a usable service configuration.
+	// Return an error so Config.initConfig can use its existing local fallback.
+	if strings.TrimSpace(content) == "" {
+		return "", fmt.Errorf("Nacos configuration is empty (group=%s, dataId=%s)", conf.Group, conf.DataId)
 	}
 	return content, nil
 }
