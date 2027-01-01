@@ -22,6 +22,28 @@ make && ./main
 make test
 ```
 
+### Nacos 配置（SDK v2）
+
+启动时仍使用 `NACOS_AUTH_PASS`，例如
+`127.0.0.1:8848?namespace=muxi-auth&username=<user>&password=<url-encoded-password>&group=QA&dataId=auth-config`。
+DSN 未指定端口时默认为 8848，未指定 namespace 时仍使用 `public`，group 和 dataId 都必填。
+
+Nacos Go SDK v2.3.6 已在隔离的 Nacos 2.5.2 和 3.2.0 完成配置读取验证，部署前需确保**应用容器**能够访问原 HTTP 端口及其加 1000 的客户端 gRPC 端口（默认 8848/9848）。仅切换 Nacos Web 控制台页面无法替代这一网络连通性要求。
+
+保留现有本地配置降级和 SDK 快照回退策略。缺少 group/dataId、读取失败或配置正文为空时，使用已有的本地配置降级流程；不会把空正文当成有效的远程服务配置。远程配置只在启动时读取一次，读取后关闭 SDK 客户端。
+
+#### 隔离 Nacos 集成测试
+
+在一个开启认证的本地 Nacos 实例上预先创建专用测试 namespace，设置以下变量（禁止使用生产服务器）。用例会创建唯一 group 下的测试文档，检查正确与错误凭据、真实适配器读取及缺配置行为，然后删除该文档：
+
+```shell
+NACOS_INTEGRATION_ADDR=127.0.0.1:8848 \
+NACOS_INTEGRATION_NAMESPACE='test-namespace' \
+NACOS_INTEGRATION_USERNAME='test-user' \
+NACOS_INTEGRATION_PASSWORD='test-password' \
+go test ./pkg/nacosx -run TestNacosConfigIntegration -count=1
+```
+
 ### 包管理
 
 go module
